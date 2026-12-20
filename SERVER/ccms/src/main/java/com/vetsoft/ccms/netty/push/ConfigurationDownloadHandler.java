@@ -14,6 +14,7 @@ import com.vetsoft.ccms.netty.push.dcu.DCUConfiProcessor;
 import com.vetsoft.ccms.netty.push.node.NodeConfProcessor;
 import com.vetsoft.ccms.netty.push.schedule.ScheduleConfProcessor;
 import com.vetsoft.ccms.netty.repos.DeviceRequestDataRepository;
+import com.vetsoft.ccms.netty.server.ServerHandler;
 
 
 public class ConfigurationDownloadHandler {
@@ -43,9 +44,10 @@ public class ConfigurationDownloadHandler {
 				response = NodeConfProcessor.getNodeConfZeroByteResponse(request_obj);
 				String dcu_serial_number = BaseUtil.convertHexToString(request_obj.duc_serial_no);
 				NodeConfData obj = db_repose.getNodeConfData(dcu_serial_number);
-				obj.setStatus("DONE");
+				obj.setStatus("DOWNLOADED");
 				obj.setLast_sync_time(System.currentTimeMillis());
 				db_repose.saveNodeConfData(obj);
+				ServerHandler.releaseQueuedSchedule(dcu_serial_number);
 			}
 			
 		} else if(request_obj.file_type.equals("01")){ // Sys conf
@@ -72,7 +74,7 @@ public class ConfigurationDownloadHandler {
 				response = DCUConfiProcessor.getDcuConfZeroByteResponse(request_obj);
 				String dcu_serial_number = BaseUtil.convertHexToString(request_obj.duc_serial_no);
 				DCUSysConfData obj = db_repose.getDCUConfData(dcu_serial_number);
-				obj.setStatus("DONE");
+				obj.setStatus("DOWNLOADED");
 				obj.setLast_sync_time(System.currentTimeMillis());
 				db_repose.saveDCUConfData(obj);
 				
@@ -94,7 +96,7 @@ public class ConfigurationDownloadHandler {
 					totalFileSize = data.length() / 2;
 				}
 				response = ScheduleConfProcessor.getSchedulerConfZeroByteResponse(request_obj, totalFileSize);
-				obj.setStatus("DONE");
+				obj.setStatus("DOWNLOADED");
 				obj.setLast_sync_time(System.currentTimeMillis());
 				db_repose.saveScheduleConfDataData(obj);
 			}
