@@ -9,6 +9,7 @@ import io.netty.util.CharsetUtil;
 
 import java.net.InetSocketAddress;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,8 @@ public class ServerHandler extends ChannelInboundHandlerAdapter {
 	
 	
 	public static Logger LOG =  LoggerFactory.getLogger(ServerHandler.class);
+	private static final ConcurrentHashMap<String, Boolean> schedulesWaitingForNode =
+			new ConcurrentHashMap<String, Boolean>();
 	
 	@Override
 	public void channelRead(ChannelHandlerContext ctx, Object msg)
@@ -439,27 +442,79 @@ public class ServerHandler extends ChannelInboundHandlerAdapter {
 		try {
 			ConfigurationINITHandler.saveSchedulerConfRequestData(node_data, dcu_id,
 					file_idetifier, dcu_identifier);
-			LOG.debug("MESSAGE TO CLIENT " + dcu_id);
-			ChannelDetails channelDetails = MainBootApp.channels_list.get(dcu_id);
-			LOG.debug("PACKET : " + chnage_request_packet + " FILE ID "
-					+ file_idetifier);
+			if (isNodeConfigurationPending(dcu_id)) {
+				schedulesWaitingForNode.put(dcu_id, Boolean.TRUE);
+				LOG.info("QUEUEING SCHEDULE CONFIGURATION UNTIL NODE DOWNLOAD COMPLETES FOR DCU {}", dcu_id);
+				return;
+			}
+			sendSchedulePacket(chnage_request_packet, dcu_id);
+		} catch (Exception e) {
+			LOG.error("Exception  : " + e.getMessage() + dcu_id, e);
+		}
+	}
+
+	private void sendSchedulePacket(String changeRequestPacket, String dcuId) {
+		try {
+			LOG.debug("MESSAGE TO CLIENT " + dcuId);
+			ChannelDetails channelDetails = MainBootApp.channels_list.get(dcuId);
+			LOG.debug("PACKET : " + changeRequestPacket);
 			if (channelDetails != null) {
 				ChannelHandlerContext tmp = channelDetails.ctx;
 				LOG.info("DEVICE IS ONLINE SYSNC NODE CONFIGURATIONS : "
-						+ dcu_id + " DEVICE IP : "
+						+ dcuId + " DEVICE IP : "
 						+ channelDetails.ip
 						+ " DEVICE STATUS " + tmp.channel().isActive());
 				tmp.writeAndFlush(Unpooled.copiedBuffer(
-						BaseUtil.convertHexToString(chnage_request_packet),
+						BaseUtil.convertHexToString(changeRequestPacket),
 						CharsetUtil.ISO_8859_1));
 			} else {
 				LOG.error("ERROR :: DEVICE IS OFFLINE UNABLE TO SYNC THE SYS CONF : "
-						+ dcu_id);
+						+ dcuId);
 			}
 		} catch (Exception e) {
-			LOG.error("Exception  : " + e.getMessage() + dcu_id);
+			LOG.error("Exception  : " + e.getMessage() + dcuId, e);
 		}
-	
+	}
+
+	private boolean isNodeConfigurationPending(String dcuId) {
+		try {
+			if (MainBootApp.context == null) {
+				return false;
+			}
+			DeviceRequestDataRepository repository =
+					MainBootApp.context.getBean(DeviceRequestDataRepository.class);
+			return repository.findNodeConfDataByDcuId(dcuId) != null;
+		} catch (Exception e) {
+			LOG.warn("Unable to inspect node configuration status for DCU {}", dcuId, e);
+			return false;
+		}
+	}
+
+	/** Sends a schedule that was held behind a node configuration download. */
+	public static void releaseQueuedSchedule(String dcuId) {
+		if (schedulesWaitingForNode.remove(dcuId) == null || MainBootApp.context == null) {
+			return;
+		}
+		try {
+			DeviceRequestDataRepository repository =
+					MainBootApp.context.getBean(DeviceRequestDataRepository.class);
+			ScheduleConfData schedule = repository.findScheduleConfDataByDcuId(dcuId);
+			ChannelDetails channelDetails = MainBootApp.channels_list.get(dcuId);
+			if (schedule == null || channelDetails == null || !channelDetails.ctx.channel().isActive()) {
+				LOG.warn("Queued schedule cannot be sent for DCU {} because the schedule or channel is unavailable", dcuId);
+				return;
+			}
+			String packet = Utiles.getScheduleConfInformationExchangePacket(
+					schedule.getFile_identifier(), schedule.getDevice_identifier());
+			String crc = Integer.toHexString(BaseUtil.calculateCRC(
+					BaseUtil.convertHexToString(packet).toCharArray(),
+					BaseUtil.convertHexToString(packet).length()));
+			channelDetails.ctx.writeAndFlush(Unpooled.copiedBuffer(
+					BaseUtil.convertHexToString(packet + crc), CharsetUtil.ISO_8859_1));
+			LOG.info("RELEASED QUEUED SCHEDULE CONFIGURATION FOR DCU {}", dcuId);
+		} catch (Exception e) {
+			LOG.error("Unable to release queued schedule for DCU " + dcuId, e);
+		}
 	}
 
 

@@ -7,6 +7,8 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.log4j.Logger;
@@ -159,7 +161,7 @@ public class DeviceConfigurationController {
 			}
 			System.out.println(obj);
 			
-			String buffer = getSchedulerConfBuffer(obj);
+			String buffer = buildSchedulerConfBuffer(obj, hand_shake.getLight_node_id());
 			System.out.println(buffer);
 			System.out.println(obj);
 			
@@ -288,6 +290,7 @@ public class DeviceConfigurationController {
 		
 		String myDate = valid_till.split("T")[0].trim();
 		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
+		sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
 		Date date = sdf.parse(myDate);
 		long millis = date.getTime();
 		return millis/1000;
@@ -318,26 +321,38 @@ public class DeviceConfigurationController {
 	}
 	
 	public static int getUTCSeconds(String time_satmp) {
-		int hour_in_sec = 3600;
-		int ref_time = 0;
-		try {
-			String tmp[] = time_satmp.split(":");
-			ref_time = (Integer.parseInt(tmp[0]) * hour_in_sec)
-					+ (Integer.parseInt(tmp[1]) * 60);
-			ref_time -=19800;
-			
-			if(ref_time < 0){
-				ref_time += 86400;
-			}
-			
-			System.out.println("REFRANCE TIME : [ " + time_satmp + " ] "
-					+ ref_time);
-		} catch (Exception e) {
-			System.out.println("EXCEPTION WHILE CONVERTING REFRANCE TIME : "
-					+ e.getMessage());
-		}
-		return ref_time;
+		return getUTCSeconds(time_satmp, "India Standard Time(UTC+05:30)");
+	}
 
+	static int getUTCSeconds(String timeStamp, String timezoneId) {
+		if (StringUtils.isBlank(timeStamp) || "undefined".equalsIgnoreCase(timeStamp.trim())) {
+			throw new IllegalArgumentException("Schedule time is required");
+		}
+		String[] parts = timeStamp.trim().split(":");
+		if (parts.length != 2) {
+			throw new IllegalArgumentException("Invalid schedule time: " + timeStamp);
+		}
+		int hour = Integer.parseInt(parts[0]);
+		int minute = Integer.parseInt(parts[1]);
+		if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+			throw new IllegalArgumentException("Invalid schedule time: " + timeStamp);
+		}
+		int offsetMinutes = getTimezoneOffsetMinutes(timezoneId);
+		int seconds = (hour * 3600) + (minute * 60) - (offsetMinutes * 60);
+		seconds %= 86400;
+		return seconds < 0 ? seconds + 86400 : seconds;
+	}
+
+	private static int getTimezoneOffsetMinutes(String timezoneId) {
+		if (StringUtils.isBlank(timezoneId) || "UTC".equalsIgnoreCase(timezoneId.trim())) {
+			return 0;
+		}
+		Matcher matcher = Pattern.compile("UTC([+-])(\\d{1,2}):(\\d{2})").matcher(timezoneId);
+		if (!matcher.find()) {
+			throw new IllegalArgumentException("Unsupported schedule timezone: " + timezoneId);
+		}
+		int minutes = Integer.parseInt(matcher.group(2)) * 60 + Integer.parseInt(matcher.group(3));
+		return "+".equals(matcher.group(1)) ? minutes : -minutes;
 	}
 	
 	
@@ -443,6 +458,98 @@ private String getInformationExchangePacket(int i, String dcu_conf_file_type) {
 		return sb.toString();
 	}
 
+
+static String buildSchedulerConfBuffer(SchedulerConfiguration obj, int lightNodeId) {
+		if (lightNodeId <= 0) {
+			throw new IllegalArgumentException("A valid light node ID is required");
+		}
+		if (obj == null || StringUtils.isBlank(obj.getValid_till())) {
+			throw new IllegalArgumentException("Schedule validity date is required");
+		}
+
+		int meterPoolingInterval = parseRequiredInterval(obj.getData_interval_collection(), "data interval");
+		int alertsPoolingInterval = parseOptionalInterval(obj.getFault_detection(), 0, "fault detection interval");
+		long endDate;
+		try {
+			endDate = getValidTillTime(obj.getValid_till());
+		} catch (ParseException e) {
+			throw new IllegalArgumentException("Invalid schedule validity date: " + obj.getValid_till(), e);
+		}
+
+		StringBuffer schedule = new StringBuffer();
+		schedule.append(getMeterScheduleConfBuffer(3, 30, System.currentTimeMillis(),
+				endDate, 3, 0, meterPoolingInterval, 900, 1073, 100));
+		appendActionSchedule(schedule, obj.isTime_slot_1(), obj.getHandle_0_time(),
+				obj.getHandle_0_status(), obj.getSchedul_0_dim_value(), endDate,
+				alertsPoolingInterval, obj.getTimezoneid(), lightNodeId);
+		appendActionSchedule(schedule, obj.isTime_slot_2(), obj.getHandle_1_time(),
+				obj.getHandle_1_status(), obj.getSchedul_1_dim_value(), endDate,
+				alertsPoolingInterval, obj.getTimezoneid(), lightNodeId);
+		appendActionSchedule(schedule, obj.isTime_slot_3(), obj.getHandle_2_time(),
+				obj.getHandle_2_status(), obj.getSchedul_2_dim_value(), endDate,
+				alertsPoolingInterval, obj.getTimezoneid(), lightNodeId);
+		appendActionSchedule(schedule, obj.isTime_slot_4(), obj.getHandle_3_time(),
+				obj.getHandle_3_status(), obj.getSchedul_3_dim_value(), endDate,
+				alertsPoolingInterval, obj.getTimezoneid(), lightNodeId);
+		appendActionSchedule(schedule, obj.isTime_slot_5(), obj.getHandle_4_time(),
+				obj.getHandle_4_status(), obj.getSchedul_4_dim_value(), endDate,
+				alertsPoolingInterval, obj.getTimezoneid(), lightNodeId);
+		return schedule.toString();
+}
+
+private static void appendActionSchedule(StringBuffer schedule, boolean enabled, String time,
+			String status, String dimValue, long endDate, int pollingInterval,
+			String timezoneId, int nodeId) {
+		if (!enabled) {
+			return;
+		}
+		if (StringUtils.isBlank(time) || "undefined".equalsIgnoreCase(time.trim())) {
+			throw new IllegalArgumentException("Enabled schedule slot has no time");
+		}
+		if (StringUtils.isBlank(status)) {
+			throw new IllegalArgumentException("Enabled schedule slot has no action");
+		}
+
+		int actionType = 1;
+		int actionValue;
+		if ("ON".equalsIgnoreCase(status)) {
+			actionValue = 1;
+		} else if ("OFF".equalsIgnoreCase(status)) {
+			actionValue = 0;
+		} else if ("DIM".equalsIgnoreCase(status)) {
+			actionType = 2;
+			actionValue = parseOptionalInterval(dimValue, 0, "dim value");
+			if (actionValue < 0 || actionValue > 100) {
+				throw new IllegalArgumentException("Dim value must be between 0 and 100");
+			}
+		} else {
+			throw new IllegalArgumentException("Unsupported schedule action: " + status);
+		}
+
+		int referenceTime = getUTCSeconds(time, timezoneId);
+		schedule.append(getMeterScheduleConfBuffer(actionType, actionValue,
+				System.currentTimeMillis(), endDate, 2, referenceTime,
+				pollingInterval, 39600, 810, nodeId));
+}
+
+private static int parseRequiredInterval(String value, String field) {
+		int parsed = parseOptionalInterval(value, -1, field);
+		if (parsed < 1) {
+			throw new IllegalArgumentException(field + " must be greater than zero");
+		}
+		return parsed;
+}
+
+private static int parseOptionalInterval(String value, int defaultValue, String field) {
+		if (StringUtils.isBlank(value)) {
+			return defaultValue;
+		}
+		try {
+			return Integer.parseInt(value.trim());
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("Invalid " + field + ": " + value, e);
+		}
+}
 
 private static String getSchedulerConfBuffer(SchedulerConfiguration obj) {
 		

@@ -4,6 +4,9 @@ import static org.hamcrest.Matchers.is;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.when;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -184,6 +187,11 @@ public class DeviceConfigurationControllerTest extends AbstractControllerTest {
 
         SchedulerConfiguration schedule = new SchedulerConfiguration();
         schedule.setHandle_1_time("06:00");
+        schedule.setHandle_1_status("ON");
+        schedule.setTime_slot_2(true);
+        schedule.setData_interval_collection("15");
+        schedule.setFault_detection("");
+        schedule.setTimezoneid("India Standard Time(UTC+05:30)");
         schedule.setValid_till("2030-01-01T00:00:00.000Z");
         when(userServices.getHandShakeByID("DCU001")).thenReturn(mockHs);
         when(userServices.getSchedulerConfigurationById("night")).thenReturn(schedule);
@@ -201,4 +209,65 @@ public class DeviceConfigurationControllerTest extends AbstractControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code", is(0)));
     }
+
+    @Test
+    public void testScheduleBufferUsesConfiguredNodeAndTimezone() {
+        SchedulerConfiguration schedule = new SchedulerConfiguration();
+        schedule.setData_interval_collection("15");
+        schedule.setFault_detection("");
+        schedule.setTimezoneid("India Standard Time(UTC+05:30)");
+        schedule.setValid_till("2030-01-01T00:00:00.000Z");
+        schedule.setTime_slot_1(true);
+        schedule.setHandle_0_time("06:00");
+        schedule.setHandle_0_status("ON");
+
+        String buffer = DeviceConfigurationController.buildSchedulerConfBuffer(schedule, 7);
+
+        assertTrue("The configured node ID must be present in the schedule payload",
+                buffer.contains("00000007"));
+        assertTrue("06:00 IST must be encoded as 00:30 UTC",
+                buffer.contains("00000708"));
+    }
+
+    @Test
+    public void testScheduleBufferSupportsDimAndSkipsDisabledSlots() {
+        SchedulerConfiguration schedule = new SchedulerConfiguration();
+        schedule.setData_interval_collection("15");
+        schedule.setFault_detection("");
+        schedule.setTimezoneid("UTC");
+        schedule.setValid_till("2030-01-01T00:00:00.000Z");
+        schedule.setTime_slot_1(true);
+        schedule.setHandle_0_time("18:00");
+        schedule.setHandle_0_status("DIM");
+        schedule.setSchedul_0_dim_value("40");
+        schedule.setTime_slot_2(false);
+        schedule.setHandle_1_time("19:00");
+        schedule.setHandle_1_status("ON");
+
+        String buffer = DeviceConfigurationController.buildSchedulerConfBuffer(schedule, 9);
+
+        assertTrue("DIM must use protocol action type 2", buffer.contains("020028"));
+        assertTrue("DIM value must be serialized", buffer.contains("0028"));
+        assertFalse("Disabled slot must not be serialized", buffer.contains("00010B60"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testScheduleBufferRejectsEnabledSlotWithoutAction() {
+        SchedulerConfiguration schedule = new SchedulerConfiguration();
+        schedule.setData_interval_collection("15");
+        schedule.setTimezoneid("UTC");
+        schedule.setValid_till("2030-01-01T00:00:00.000Z");
+        schedule.setTime_slot_1(true);
+        schedule.setHandle_0_time("06:00");
+
+        DeviceConfigurationController.buildSchedulerConfBuffer(schedule, 1);
+    }
+
+    @Test
+    public void testTimezoneConversionUsesSelectedOffset() {
+        assertEquals(1800, DeviceConfigurationController.getUTCSeconds(
+                "06:00", "India Standard Time(UTC+05:30)"));
+        assertEquals(21600, DeviceConfigurationController.getUTCSeconds("06:00", "UTC"));
+    }
+
 }
