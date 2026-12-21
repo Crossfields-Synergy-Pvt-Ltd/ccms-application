@@ -1,5 +1,26 @@
 # Group-Based DCU Automation
 
+## Production DCU dropdown fix
+
+Fix branch: `fix/automation-dcu-dropdown-query-params`
+
+The automation page must load DCUs through `/dcu/handshake_list` with the
+required `district`, `mandal`, and `gp` query parameters. Calling the endpoint
+with only `?` causes production to return an invalid or empty response, leaving
+the automation DCU selector empty even though DCUs are visible in the DCU table.
+
+The page now uses the logged-in user's privilege filters and falls back to
+`ALL` when a privilege is not set:
+
+```text
+?district=<district>&mandal=<mandal>&gp=<gp>
+```
+
+DCU loading failures are also reported to the administrator instead of being
+silently displayed as an empty selector. DCU records continue to use the
+existing identifier fallback order documented below:
+`gateway_serial_number`, then `serial_number`, then `id`.
+
 ## Overview
 
 The Automation page controls DCUs through the existing direct ON/OFF command
@@ -58,6 +79,11 @@ dcuIdentifier    = gateway_identifier
 nodeId           = light_node_id
 ```
 
+The dashboard displays the existing DCU `name` value, such as `CSA0001`, in
+the selector and group member list for readability. The 16-digit gateway
+serial remains stored internally and is used for the existing DCU command
+protocol.
+
 The actual identifiers are refreshed from the handshake record when a group is
 saved. The command is sent with the existing ON/OFF protocol and the stored
 node ID; the native schedule-sync endpoint is not used.
@@ -82,6 +108,17 @@ The UI performs these operations:
 
 The **Configure** view has no second schedule switch and no immediate-command
 panel. This prevents duplicate controls and keeps runtime actions in the table.
+
+### Bulk DCU assignment
+
+Inside **Configure**, use **Bulk add DCUs** to select multiple available DCUs
+from the multi-select list and add them with one action. The same one-group-per-
+DCU rule is applied to every selected device. DCUs already in the current group
+or another group are excluded from the available list, and the existing CSA
+display name is used in the selector and member chips.
+
+Bulk assignment only updates the in-page group draft. Select **Save group
+configuration** to persist the complete membership change.
 
 ON and OFF times use the browser time picker and are submitted as `HH:mm`.
 Timezone is selected from the dashboard dropdown and defaults to
@@ -291,6 +328,7 @@ Frontend tests cover:
 - Group alert popup filtering and close behavior.
 - Automation page defaults.
 - Group member add/remove behavior.
+- Bulk DCU assignment and duplicate-membership protection.
 - Legacy DCU identifier fallback behavior.
 - Back-navigation draft reset and `HH:mm` time conversion.
 

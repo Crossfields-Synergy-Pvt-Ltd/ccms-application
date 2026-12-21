@@ -23,6 +23,12 @@ describe('automationControllers', function() {
         expect($scope.schedule.daysOfWeek).toBe('1,2,3,4,5,6,7');
     });
 
+    it('loads DCUs with the required privilege filters', function() {
+        $rootScope.privilege = {district: 'Guntur', mandal: 'Tenali', gp: 'GP1'};
+        $controller('automationControllers', {$scope: $rootScope.$new(), dcuFactory: mockDcuFactory, inform: mockInform});
+        expect(mockDcuFactory.getAllHandShake).toHaveBeenCalledWith('?district=Guntur&mandal=Tenali&gp=GP1');
+    });
+
     it('adds and removes DCUs from a group draft', function() {
         $scope.addDcu({gateway_serial_number: 'DCU-1'});
         expect($scope.group.members.length).toBe(1);
@@ -36,6 +42,34 @@ describe('automationControllers', function() {
         $scope.addDcu(dcu);
         expect($scope.group.members[0].dcuSerialNumber).toBe('LEGACY-DCU-1');
         expect($scope.dcuLabel(dcu)).toBe('LEGACY-DCU-1');
+    });
+
+    it('shows the CSA DCU name while retaining the protocol serial', function() {
+        var dcu = {name: 'CSA0001', gateway_serial_number: '1903SO1P1C000001'};
+        expect($scope.dcuLabel(dcu)).toBe('CSA0001');
+        $scope.addDcu(dcu);
+        expect($scope.group.members[0].dcuName).toBe('CSA0001');
+        expect($scope.group.members[0].dcuSerialNumber).toBe('1903SO1P1C000001');
+    });
+
+    it('bulk adds multiple available DCUs to a group', function() {
+        $scope.bulkAddDcus([
+            {name: 'CSA0002', gateway_serial_number: 'DCU-2'},
+            {name: 'CSA0003', gateway_serial_number: 'DCU-3'}
+        ]);
+        expect($scope.group.members.length).toBe(2);
+        expect($scope.group.members[0].dcuName).toBe('CSA0002');
+        expect($scope.selectedDcus.length).toBe(0);
+    });
+
+    it('skips DCUs already assigned to another group during bulk add', function() {
+        $scope.groups = [{id: 'other', members: [{dcuSerialNumber: 'DCU-3'}]}];
+        $scope.bulkAddDcus([
+            {name: 'CSA0002', gateway_serial_number: 'DCU-2'},
+            {name: 'CSA0003', gateway_serial_number: 'DCU-3'}
+        ]);
+        expect($scope.group.members.length).toBe(1);
+        expect($scope.group.members[0].dcuSerialNumber).toBe('DCU-2');
     });
 
     it('opens a group settings view, saves its schedule, and returns to groups', function() {
