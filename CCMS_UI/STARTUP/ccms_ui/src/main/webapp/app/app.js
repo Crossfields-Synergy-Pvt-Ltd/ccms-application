@@ -10,7 +10,7 @@ var app = angular.module('demoapp', [ 'ngResource', 'ui.router', 'inform','ngSan
                             		'historyFactory', 'highcharts-ng', 
                             		'switchpointControllers', 'switchpointFactory', 'ngMaterial','modified_operationalControllers','modified_operationalFactory',
                             		 'schedulesControllers', 'schedulesFactory','operationalControllers','operationalFactory',
-                            		'eventControllers', 'eventFactory', 'defaultControllers',
+                             'eventControllers', 'eventFactory', 'automationControllers', 'automationFactory', 'defaultControllers',
                             		'defaultFactory', 'monitorandcontrolControllers',
                             		'monitorandcontrolFactory','nodeControllers','nodeFactory'
 		
@@ -262,6 +262,14 @@ app.config(function($locationProvider, $stateProvider, $urlRouterProvider) {
 			label : 'SCHEDULES',
 			parent : 'dashboard'
 		}
+	})
+
+	.state("dashboard.automation", {
+		parent : 'dashboard',
+		url : '/automation',
+		templateUrl : 'app/automation/automation.html?v=1',
+		controller : 'automationControllers',
+		ncyBreadcrumb : { label : 'AUTOMATION', parent : 'dashboard' }
 	})
 
 	.state("dashboard.schedules_add", {
