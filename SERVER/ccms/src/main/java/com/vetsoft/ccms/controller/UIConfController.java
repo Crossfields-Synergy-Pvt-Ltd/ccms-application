@@ -139,8 +139,9 @@ public class UIConfController {
 		LOG.debug("MANUVAL ON COMMAND : "+ dcu_serial_number + " ID : "+ dcu_identifier + " NODE : "+ node_id);
 		String buffer = ManuvalCommands.turnOnLight(BaseUtil.getHexString(dcu_serial_number), dcu_identifier, node_id);
 		
-		serverHandler.sendManuvalOnOffRequest(buffer, dcu_serial_number);
-		return "DONE";
+		boolean delivered = serverHandler.sendManuvalOnOffRequest(buffer, dcu_serial_number);
+		LOG.info("MANUAL_COMMAND_RESULT action=ON dcuSerialNumber=" + dcu_serial_number + " delivered=" + delivered);
+		return delivered ? "DONE" : "FAILED";
 	}
 	
 	@RequestMapping(value = "/manuval_off", method = RequestMethod.GET)
@@ -151,8 +152,9 @@ public class UIConfController {
 		LOG.debug("MANUVAL OFF COMMAND : "+ dcu_serial_number + " ID : "+ dcu_identifier + " NODE : "+ node_id);
 		String buffer = ManuvalCommands.turnOffLight(BaseUtil.getHexString(dcu_serial_number), dcu_identifier, node_id);
 		
-		serverHandler.sendManuvalOnOffRequest(buffer, dcu_serial_number);
-		return "DONE";
+		boolean delivered = serverHandler.sendManuvalOnOffRequest(buffer, dcu_serial_number);
+		LOG.info("MANUAL_COMMAND_RESULT action=OFF dcuSerialNumber=" + dcu_serial_number + " delivered=" + delivered);
+		return delivered ? "DONE" : "FAILED";
 	}
 	@RequestMapping(value = "/hafe_open_connections", method = RequestMethod.GET)
 	public String clearHafeOpenedConnections(){

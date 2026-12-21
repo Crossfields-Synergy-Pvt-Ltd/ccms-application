@@ -519,13 +519,13 @@ public class ServerHandler extends ChannelInboundHandlerAdapter {
 
 
 
-	public void sendManuvalOnOffRequest(String buffer, String dcu_id) {
+	public boolean sendManuvalOnOffRequest(String buffer, String dcu_id) {
 		try {
 			
 			LOG.debug("MESSAGE TO CLIENT " + dcu_id);
 			ChannelDetails channelDetails = MainBootApp.channels_list.get(dcu_id);
 			LOG.debug("PACKET : " + buffer);
-			if (channelDetails != null) {
+			if (channelDetails != null && channelDetails.ctx != null && channelDetails.ctx.channel().isActive()) {
 				ChannelHandlerContext tmp = channelDetails.ctx;
 				LOG.info("DEVICE IS ONLINE SYSNC MANUVAL ON/OFF CONFIGURATIONS : "
 						+ dcu_id + " DEVICE IP : "
@@ -545,6 +545,7 @@ public class ServerHandler extends ChannelInboundHandlerAdapter {
 				tmp.writeAndFlush(Unpooled.copiedBuffer(
 						BaseUtil.convertHexToString(buffer),
 						CharsetUtil.ISO_8859_1));
+				return true;
 			} else {
 				LOG.error("ERROR :: DEVICE IS OFFLINE UNABLE TO SYNC THE  MANUVAL ON/OFF CONFIGURATIONS : "
 						+ dcu_id);
@@ -553,7 +554,7 @@ public class ServerHandler extends ChannelInboundHandlerAdapter {
 		} catch (Exception e) {
 			LOG.error("Exception  : " + e.getMessage() + dcu_id);
 		}
-		
+		return false;
 	}
 
 	

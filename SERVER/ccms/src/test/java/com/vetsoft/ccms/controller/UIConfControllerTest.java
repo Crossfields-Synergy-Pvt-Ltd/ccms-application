@@ -23,6 +23,7 @@ public class UIConfControllerTest {
         userRepository = mock(UserRepository.class);
         userDAL = mock(UserDAL.class);
         serverHandler = mock(ServerHandler.class);
+        when(serverHandler.sendManuvalOnOffRequest(anyString(), anyString())).thenReturn(true);
         controller = new UIConfController(userRepository, userDAL);
         controller.serverHandler = serverHandler;
     }
@@ -66,6 +67,13 @@ public class UIConfControllerTest {
         String result = controller.manuvalOn("DCU001", 2043, 5);
         assertEquals("DONE", result);
         verify(serverHandler, times(1)).sendManuvalOnOffRequest(anyString(), eq("DCU001"));
+    }
+
+    @Test
+    public void testManuvalOn_ReturnsFAILEDWhenChannelIsUnavailable() {
+        when(serverHandler.sendManuvalOnOffRequest(anyString(), eq("DCU-OFFLINE"))).thenReturn(false);
+        String result = controller.manuvalOn("DCU-OFFLINE", 2043, 1);
+        assertEquals("FAILED", result);
     }
 
     // --- manuvalOff ---
