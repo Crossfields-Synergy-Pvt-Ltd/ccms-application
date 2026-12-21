@@ -1,0 +1,86 @@
+<div class="automation-page" ng-controller="automationControllers">
+  <div class="automation-page-header">
+    <div>
+      <div class="automation-eyebrow">CONTROL CENTER</div>
+      <h1>DCU Automation</h1>
+      <p ng-if="view === 'groups'">Create groups and assign each DCU to one group.</p>
+      <p ng-if="view === 'schedule'">Configure automation for the selected group.</p>
+    </div>
+    <div class="automation-header-status" ng-if="selectedGroup && view === 'schedule'"><span class="automation-status-dot"></span><span>{{selectedGroup.name}}</span></div>
+  </div>
+
+  <div class="automation-groups-view" ng-if="view === 'groups'">
+    <section class="automation-card automation-create-card">
+      <div class="automation-card-header"><div class="automation-step">01</div><div><h2>Create a group</h2><p>Assign each DCU to one group only. Schedule settings are available after creation.</p></div></div>
+      <div class="automation-create-fields"><input class="form-control automation-input" placeholder="Group name" ng-model="group.name"><input class="form-control automation-input" placeholder="Short description (optional)" ng-model="group.description"></div>
+      <div class="automation-add-row"><select class="form-control automation-input" ng-model="selectedDcu" ng-options="d as dcuLabel(d) for d in dcus | filter:isAvailableDcu"><option value="">Select an available DCU</option></select><button class="btn btn-default automation-add-button" ng-click="addDcu(selectedDcu)">Add DCU</button></div>
+      <div class="automation-members" ng-if="group.members.length"><span class="automation-member" ng-repeat="member in group.members track by $index">{{member.dcuSerialNumber}} <button type="button" ng-click="removeMember($index)" aria-label="Remove DCU">&times;</button></span></div>
+      <div class="automation-empty" ng-if="!group.members.length">No DCUs added to this group yet.</div>
+      <div class="automation-card-actions"><button class="btn btn-primary" ng-click="saveGroup()">Create group</button><button class="btn btn-link" ng-click="newGroup()">Clear</button></div>
+    </section>
+
+    <section class="automation-card automation-table-card">
+      <div class="automation-card-header"><div class="automation-step">02</div><div><h2>Automation groups</h2><p>Toggle automatic control or open a group to edit its complete configuration.</p></div></div>
+      <div class="automation-table-wrap">
+        <table class="automation-table">
+          <thead><tr><th>Group</th><th>DCUs</th><th>Schedule</th><th>ON</th><th>OFF</th><th>Automatic control</th><th>Alerts</th><th>Actions</th></tr></thead>
+          <tbody>
+            <tr ng-repeat="item in groups">
+              <td><strong>{{item.name}}</strong><small>{{item.description || 'No description'}}</small></td>
+              <td>{{(item.members || []).length}}</td>
+              <td><span class="automation-schedule-status" ng-class="{'is-configured': item.schedule}">{{item.schedule ? 'Configured' : 'Not configured'}}</span></td>
+              <td>{{item.schedule ? item.schedule.onTime : '—'}}</td>
+              <td>{{item.schedule ? item.schedule.offTime : '—'}}</td>
+              <td><button type="button" class="automation-table-switch" ng-class="{'is-on': item.scheduleEnabled}" ng-click="toggleSchedule(item)" ng-disabled="!item.schedule" ng-attr-aria-label="{{item.scheduleEnabled ? 'Disable' : 'Enable'}} automatic control"><span></span><em>{{item.schedule ? (item.scheduleEnabled ? 'Enabled' : 'Disabled') : 'Set schedule'}}</em></button></td>
+              <td><button type="button" class="automation-alert-button" ng-click="openGroupAlerts(item)" ng-attr-aria-label="View alerts for {{item.name}}"><i class="fa fa-bell"></i><span>{{groupAlerts(item.id).length}}</span></button></td>
+              <td><div class="automation-row-actions"><button type="button" class="automation-row-command automation-row-command-on" ng-click="instant(item, 'ON')">ON</button><button type="button" class="automation-row-command automation-row-command-off" ng-click="instant(item, 'OFF')">OFF</button><button type="button" class="btn btn-link automation-configure-button" ng-click="selectGroup(item)">Configure <i class="fa fa-chevron-right"></i></button></div></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="automation-empty" ng-if="!groups.length">No groups created yet.</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="automation-alert-modal" ng-if="alertGroup" ng-click="closeGroupAlerts()">
+    <section class="automation-alert-popup" ng-click="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Group alerts">
+      <div class="automation-alert-popup-header"><div><div class="automation-eyebrow">GROUP ALERTS</div><h2>{{alertGroup.name}}</h2></div><button type="button" class="automation-alert-close" ng-click="closeGroupAlerts()" aria-label="Close alerts">&times;</button></div>
+      <div class="automation-empty" ng-if="!groupAlerts(alertGroup.id).length">No open alerts for this group.</div>
+      <div class="automation-alert" ng-repeat="alert in groupAlerts(alertGroup.id)"><strong>{{alert.type}}</strong><span>{{alert.dcuSerialNumber}} · {{alert.action}}</span><small>{{alert.message}}</small><div><button class="btn btn-link btn-xs" ng-click="acknowledge(alert)">Acknowledge</button><button class="btn btn-link btn-xs" ng-click="resolve(alert)">Resolve</button></div></div>
+    </section>
+  </div>
+
+  <div class="automation-settings-view" ng-if="view === 'schedule'">
+    <div class="automation-settings-toolbar">
+      <button type="button" class="btn btn-link automation-back-button" ng-click="backToGroups()"><i class="fa fa-arrow-left"></i> Back to groups &amp; DCUs</button>
+      <button type="button" class="btn btn-link automation-delete-button" ng-click="deleteGroup()"><i class="fa fa-trash"></i> Delete group</button>
+    </div>
+    <section class="automation-card automation-group-detail-card">
+      <div class="automation-card-header"><div class="automation-step">01</div><div><h2>Group configuration</h2><p>Edit the group name, description, and DCU membership.</p></div></div>
+      <div class="automation-create-fields"><input class="form-control automation-input" placeholder="Group name" ng-model="group.name"><input class="form-control automation-input" placeholder="Short description (optional)" ng-model="group.description"></div>
+      <div class="automation-add-row"><select class="form-control automation-input" ng-model="selectedDcu" ng-options="d as dcuLabel(d) for d in dcus | filter:isAvailableDcu"><option value="">Select an available DCU</option></select><button class="btn btn-default automation-add-button" ng-click="addDcu(selectedDcu)">Add DCU</button></div>
+      <div class="automation-members" ng-if="group.members.length"><span class="automation-member" ng-repeat="member in group.members track by $index">{{member.dcuSerialNumber}} <button type="button" ng-click="removeMember($index)" aria-label="Remove DCU">&times;</button></span></div>
+      <div class="automation-empty" ng-if="!group.members.length">No DCUs in this group.</div>
+      <button class="btn btn-primary" ng-click="saveGroup()">Save group configuration</button>
+    </section>
+    <div class="automation-settings-grid">
+      <section class="automation-card automation-schedule-card">
+        <div class="automation-card-header"><div class="automation-step">02</div><div><h2>Automatic schedule</h2><p>Configure when this group receives ON/OFF commands.</p></div></div>
+        <div class="automation-schedule-state"><i class="fa fa-info-circle"></i> Automatic control is <strong>{{schedule.enabled ? 'enabled' : 'disabled'}}</strong> from the groups table. Instant ON/OFF commands do not change this setting.</div>
+        <div class="automation-time-grid"><label>Turn ON at<input type="time" step="60" class="form-control automation-input automation-time-input" ng-model="schedule.onTime" aria-label="Turn ON time"></label><label>Turn OFF at<input type="time" step="60" class="form-control automation-input automation-time-input" ng-model="schedule.offTime" aria-label="Turn OFF time"></label></div>
+        <label>Timezone<select class="form-control automation-input" ng-model="schedule.timezone" ng-options="timezone for timezone in timezones" aria-label="Timezone"><option value="">Select timezone</option></select></label>
+        <label>Active days <span class="automation-help">1 = Monday, 7 = Sunday</span><input class="form-control automation-input" ng-model="schedule.daysOfWeek"></label>
+        <div class="automation-time-grid"><label>Retry interval (seconds)<input type="number" class="form-control automation-input" ng-model="schedule.retryIntervalSeconds"></label><label>Maximum retries<input type="number" class="form-control automation-input" ng-model="schedule.maxRetries"></label></div>
+        <button class="btn btn-primary automation-save-schedule" ng-click="saveSchedule()">Save automatic schedule</button>
+      </section>
+
+      <aside class="automation-side-column">
+        <section class="automation-card automation-alert-card">
+          <div class="automation-alert-heading"><h2>Open alerts</h2><span>{{alerts.length}}</span></div>
+          <div class="automation-empty" ng-if="!alerts.length">All automation commands are healthy.</div>
+          <div class="automation-alert" ng-repeat="alert in alerts"><strong>{{alert.type}}</strong><span>{{alert.dcuSerialNumber}} · {{alert.action}}</span><small>{{alert.message}}</small><div><button class="btn btn-link btn-xs" ng-click="acknowledge(alert)">Acknowledge</button><button class="btn btn-link btn-xs" ng-click="resolve(alert)">Resolve</button></div></div>
+        </section>
+      </aside>
+    </div>
+  </div>
+</div>
