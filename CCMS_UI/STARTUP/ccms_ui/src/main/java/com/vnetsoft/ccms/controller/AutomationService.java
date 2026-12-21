@@ -138,6 +138,7 @@ public class AutomationService {
 
     public void instant(String groupId, String action) {
         AutomationGroup group = requireGroup(groupId);
+        logger.info("AUTOMATION_INSTANT_REQUEST groupId=" + groupId + " action=" + action);
         enqueue(group, action, "INSTANT", new Date(), "instant-" + UUID.randomUUID());
     }
 
@@ -190,6 +191,7 @@ public class AutomationService {
             job.setAction(action); job.setSource(source); job.setStatus("QUEUED");
             job.setScheduledTime(scheduled); job.setEventKey(eventKey);
             mongoTemplate.save(job);
+            logger.info(jobLog("AUTOMATION_COMMAND_QUEUED", job, "status=QUEUED"));
         }
         dispatchReadyJobs();
     }
@@ -208,18 +210,22 @@ public class AutomationService {
     }
 
     private void dispatch(AutomationCommandJob job) {
+        logger.info(jobLog("AUTOMATION_COMMAND_SENDING", job, "status=SENDING"));
         try {
             HandShake handshake = dcuServices.getHandShakeByID(job.getDcuSerialNumber());
-            if (handshake == null || handshake.getConnection_status() != 1)
+            if (handshake == null)
                 throw new IllegalStateException("DCU is disconnected");
             String command = job.getAction().equals("ON") ? "manuval_on" : "manuval_off";
             String uri = "http://" + serverHost + ":" + serverPort + "/user/push/" + command
                     + "?dcu_serial_number=" + URLEncoder.encode(job.getDcuSerialNumber(), "UTF-8")
                     + "&dcu_identifier=" + handshake.getGateway_identifier()
                     + "&node_id=" + handshake.getLight_node_id();
-            commandClient.getForObject(uri, String.class);
+            String result = commandClient.getForObject(uri, String.class);
+            if (!"DONE".equalsIgnoreCase(result == null ? "" : result.trim()))
+                throw new IllegalStateException("DCU command was not delivered: " + result);
             mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(job.getId())),
                     new Update().set("status", "SUCCESS").set("lastAttemptAt", new Date()), AutomationCommandJob.class);
+            logger.info(jobLog("AUTOMATION_COMMAND_SUCCESS", job, "status=SUCCESS"));
         } catch (Exception e) {
             fail(job, e.getMessage() == null ? e.toString() : e.getMessage());
         }
@@ -232,10 +238,13 @@ public class AutomationService {
         int retryInterval = schedule == null || schedule.getRetryIntervalSeconds() < 1
                 ? 30 : schedule.getRetryIntervalSeconds();
         boolean exhausted = retries >= maxRetries;
+        String nextStatus = exhausted ? "EXHAUSTED" : "RETRYING";
         Update update = new Update().set("retryCount", retries).set("lastAttemptAt", new Date())
-                .set("errorMessage", message).set("status", exhausted ? "EXHAUSTED" : "RETRYING");
+                .set("errorMessage", message).set("status", nextStatus);
         if (!exhausted) update.set("nextAttemptAt", new Date(System.currentTimeMillis() + retryInterval * 1000L));
         mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(job.getId())), update, AutomationCommandJob.class);
+        logger.error(jobLog("AUTOMATION_COMMAND_FAILED", job,
+                "status=" + nextStatus + " retryCount=" + retries + " reason=" + sanitizeLogValue(message)));
         createAlert(job, message);
     }
 
@@ -250,6 +259,21 @@ public class AutomationService {
         alert.setGroupId(job.getGroupId()); alert.setDcuSerialNumber(job.getDcuSerialNumber());
         alert.setAction(job.getAction()); alert.setMessage(message); alert.setCreatedAt(new Date()); alert.setUpdatedAt(new Date());
         mongoTemplate.save(alert);
+        logger.error(jobLog("AUTOMATION_ALERT_CREATED", job,
+                "alertId=" + alert.getId() + " alertType=" + alert.getType() + " reason=" + sanitizeLogValue(message)));
+    }
+
+    private String jobLog(String event, AutomationCommandJob job, String details) {
+        return event + " jobId=" + job.getId()
+                + " groupId=" + job.getGroupId()
+                + " dcuSerialNumber=" + job.getDcuSerialNumber()
+                + " action=" + job.getAction()
+                + " source=" + job.getSource()
+                + " " + details;
+    }
+
+    private String sanitizeLogValue(String value) {
+        return value == null ? "unknown" : value.replace('\n', ' ').replace('\r', ' ');
     }
 
     private AutomationGroup requireGroup(String id) {

@@ -3,9 +3,11 @@ package com.vnetsoft.ccms.controller;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.Matchers.any;
+import static org.mockito.Matchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 import java.util.Arrays;
 
@@ -16,9 +18,12 @@ import org.mockito.MockitoAnnotations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestTemplate;
 
 import com.vnetsoft.ccms.pojo.AutomationGroup;
 import com.vnetsoft.ccms.pojo.AutomationGroupMember;
+import com.vnetsoft.ccms.pojo.AutomationAlert;
+import com.vnetsoft.ccms.pojo.AutomationCommandJob;
 import com.vnetsoft.ccms.pojo.AutomationSchedule;
 import com.vnetsoft.ccms.pojo.HandShake;
 import com.vnetsoft.ccms.services.DCUServices;
@@ -26,6 +31,7 @@ import com.vnetsoft.ccms.services.DCUServices;
 public class AutomationServiceTest {
     @Mock private MongoTemplate mongoTemplate;
     @Mock private DCUServices dcuServices;
+    @Mock private RestTemplate commandClient;
     private AutomationService service;
 
     @Before
@@ -34,6 +40,7 @@ public class AutomationServiceTest {
         service = new AutomationService();
         ReflectionTestUtils.setField(service, "mongoTemplate", mongoTemplate);
         ReflectionTestUtils.setField(service, "dcuServices", dcuServices);
+        ReflectionTestUtils.setField(service, "commandClient", commandClient);
     }
 
     @Test
@@ -82,5 +89,39 @@ public class AutomationServiceTest {
         service.instant("g1", "ON");
         verify(mongoTemplate, never()).remove(any(Query.class), any(Class.class));
         verify(mongoTemplate).save(any(com.vnetsoft.ccms.pojo.AutomationCommandJob.class));
+    }
+
+    @Test
+    public void dispatchesThroughActiveChannelEvenWhenMongoConnectionFlagIsStale() throws Exception {
+        HandShake handshake = new HandShake();
+        handshake.setGateway_identifier(2043);
+        handshake.setLight_node_id(1);
+        handshake.setConnection_status(0);
+        when(dcuServices.getHandShakeByID("DCU-1")).thenReturn(handshake);
+        when(commandClient.getForObject(any(String.class), any(Class.class))).thenReturn("DONE");
+
+        AutomationCommandJob job = new AutomationCommandJob();
+        job.setId("job-1"); job.setGroupId("g1"); job.setDcuSerialNumber("DCU-1"); job.setAction("ON");
+        ReflectionTestUtils.invokeMethod(service, "dispatch", job);
+
+        verify(commandClient).getForObject(any(String.class), any(Class.class));
+        verify(mongoTemplate).updateFirst(any(Query.class), any(org.springframework.data.mongodb.core.query.Update.class),
+                eq(AutomationCommandJob.class));
+    }
+
+    @Test
+    public void failedServerDeliveryCreatesAnAutomationAlert() throws Exception {
+        HandShake handshake = new HandShake();
+        handshake.setGateway_identifier(2043);
+        handshake.setLight_node_id(1);
+        when(dcuServices.getHandShakeByID("DCU-1")).thenReturn(handshake);
+        when(commandClient.getForObject(any(String.class), any(Class.class))).thenReturn("FAILED");
+        when(mongoTemplate.findOne(any(Query.class), eq(AutomationAlert.class))).thenReturn(null);
+
+        AutomationCommandJob job = new AutomationCommandJob();
+        job.setId("job-2"); job.setGroupId("g1"); job.setDcuSerialNumber("DCU-1"); job.setAction("ON");
+        ReflectionTestUtils.invokeMethod(service, "dispatch", job);
+
+        verify(mongoTemplate).save(any(AutomationAlert.class));
     }
 }

@@ -1,5 +1,56 @@
 # Group-Based DCU Automation
 
+## Automation command dispatch fix
+
+Fix branch: `fix/automation-command-dispatch-status`
+
+Automation instant and scheduled commands now follow the same active-channel
+behavior as Monitor & Control. The automation dispatcher no longer rejects a
+DCU only because MongoDB's `connection_status` value is stale or is not exactly
+`1`. It still requires the DCU handshake record and lets the Netty server
+determine whether the live channel is available.
+
+The Netty manual ON/OFF send method now returns a real delivery result:
+
+```text
+active channel found and packet written → DONE
+missing/inactive channel or send error → FAILED
+```
+
+The server REST endpoint returns that result to the automation service. An
+automation command job is marked `SUCCESS` only for `DONE`; a `FAILED` result
+enters the normal retry path and creates an automation alert. This prevents the
+dashboard from reporting a successful command when no active Netty channel
+accepted the packet.
+
+### Automation logging
+
+The automation service writes structured lifecycle logs for both automatic and
+instant commands. Events include:
+
+```text
+AUTOMATION_INSTANT_REQUEST
+AUTOMATION_COMMAND_QUEUED
+AUTOMATION_COMMAND_SENDING
+AUTOMATION_COMMAND_SUCCESS
+AUTOMATION_COMMAND_FAILED
+AUTOMATION_ALERT_CREATED
+```
+
+Command events include `jobId`, `groupId`, `dcuSerialNumber`, `action`,
+`source`, status, and retry count where applicable. Failure and alert events
+also include a sanitized failure reason. The server logs the final manual
+command result with `action`, `dcuSerialNumber`, and `delivered=true|false`.
+
+Example:
+
+```text
+AUTOMATION_COMMAND_SUCCESS jobId=... groupId=... dcuSerialNumber=... action=ON source=INSTANT status=SUCCESS
+```
+
+These events allow an administrator to trace a command from the dashboard
+request through queueing, dispatch, delivery, retry, and alert creation.
+
 ## Production DCU dropdown fix
 
 Fix branch: `fix/automation-dcu-dropdown-query-params`
@@ -318,6 +369,8 @@ Backend tests cover:
 - Rejection of assigning a DCU to multiple groups.
 - Schedule time validation.
 - Instant commands not deleting or changing schedules.
+- Dispatch using the active Netty channel despite a stale MongoDB connection flag.
+- Failed server delivery producing retries and automation alerts.
 
 Frontend tests cover:
 
