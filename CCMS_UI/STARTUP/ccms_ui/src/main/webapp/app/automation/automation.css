@@ -52,6 +52,11 @@
 .automation-add-row { display: flex; gap: 8px; }
 .automation-add-row .automation-input { flex: 1; }
 .automation-add-button { height: 38px; margin-bottom: 10px; }
+.automation-bulk-add { margin-top: 4px; margin-bottom: 10px; }
+.automation-bulk-add label { display: block; margin-bottom: 6px; color: #627369; text-transform: uppercase; font-size: 10px; font-weight: 700; letter-spacing: .8px; }
+.automation-bulk-row { display: flex; align-items: flex-start; gap: 8px; }
+.automation-bulk-row select { min-height: 104px; margin-bottom: 0; }
+.automation-bulk-row button { flex: 0 0 auto; margin-top: 0; }
 .automation-members { display: flex; flex-wrap: wrap; gap: 7px; margin: 3px 0 8px; }
 .automation-member { padding: 6px 9px; background: #f0f6eb; border: 1px solid #d9eacb; border-radius: 15px; color: #466038; font-size: 12px; }
 .automation-member button { border: 0; background: transparent; color: #6b8a5a; padding: 0 0 0 5px; }

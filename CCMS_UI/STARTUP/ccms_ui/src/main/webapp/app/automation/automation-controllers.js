@@ -1,6 +1,6 @@
 var automationControllers = angular.module('automationControllers', []);
 
-automationControllers.controller('automationControllers', function($scope, automationFactory, dcuFactory, inform) {
+automationControllers.controller('automationControllers', function($scope, $rootScope, automationFactory, dcuFactory, inform) {
     $scope.groups = [];
     $scope.dcus = [];
     $scope.alerts = [];
@@ -29,7 +29,18 @@ automationControllers.controller('automationControllers', function($scope, autom
     function dcuSerial(dcu) {
         return dcu && (dcu.gateway_serial_number || dcu.serial_number || dcu.id);
     }
-    $scope.dcuLabel = function(dcu) { return dcuSerial(dcu) || 'Unknown DCU'; };
+    $scope.dcuLabel = function(dcu) { return (dcu && dcu.name) || dcuSerial(dcu) || 'Unknown DCU'; };
+    $scope.memberLabel = function(member) {
+        if (member && member.dcuName) return member.dcuName;
+        var dcu = ($scope.dcus || []).filter(function(item) { return dcuSerial(item) === (member && member.dcuSerialNumber); })[0];
+        return dcu ? $scope.dcuLabel(dcu) : ((member && member.dcuSerialNumber) || 'Unknown DCU');
+    };
+    function dcuQueryParams() {
+        var privilege = $rootScope.privilege || {};
+        return '?district=' + encodeURIComponent(privilege.district || 'ALL')
+            + '&mandal=' + encodeURIComponent(privilege.mandal || 'ALL')
+            + '&gp=' + encodeURIComponent(privilege.gp || 'ALL');
+    }
     function refresh() {
         automationFactory.groups().then(function(r) {
             $scope.groups = r.data || [];
@@ -43,17 +54,20 @@ automationControllers.controller('automationControllers', function($scope, autom
             });
         });
         automationFactory.alerts('OPEN').then(function(r) { $scope.alerts = r.data || []; });
-        dcuFactory.getAllHandShake('?').then(function(r) { $scope.dcus = r.data || []; });
+        dcuFactory.getAllHandShake(dcuQueryParams()).then(function(r) { $scope.dcus = r.data || []; })
+            .catch(function() { $scope.dcus = []; notify('Unable to load DCUs for automation.'); });
     }
     $scope.newGroup = function() {
         $scope.selectedGroup = null;
         $scope.view = 'groups';
         $scope.selectedDcu = null;
+        $scope.selectedDcus = [];
         $scope.group = {name: '', description: '', enabled: true, members: []};
         $scope.schedule = {enabled: true, timezone: 'Asia/Kolkata', daysOfWeek: '1,2,3,4,5,6,7', retryIntervalSeconds: 30, maxRetries: 5};
     };
     $scope.selectGroup = function(group) {
         $scope.selectedGroup = group;
+        $scope.selectedDcus = [];
         $scope.group = angular.copy(group);
         $scope.loadSchedule(group);
         $scope.view = 'schedule';
@@ -91,8 +105,17 @@ automationControllers.controller('automationControllers', function($scope, autom
         var serial = dcuSerial(dcu);
         if (!serial) return;
         if (!$scope.isAvailableDcu(dcu)) return notify('This DCU already belongs to a group.', 'warning');
-        $scope.group.members.push({dcuSerialNumber: serial});
+        $scope.group.members.push({dcuSerialNumber: serial, dcuName: $scope.dcuLabel(dcu)});
         $scope.selectedDcu = null;
+    };
+    $scope.bulkAddDcus = function(dcus) {
+        (dcus || []).forEach(function(dcu) {
+            var serial = dcuSerial(dcu);
+            if (serial && $scope.isAvailableDcu(dcu)) {
+                $scope.group.members.push({dcuSerialNumber: serial, dcuName: $scope.dcuLabel(dcu)});
+            }
+        });
+        $scope.selectedDcus = [];
     };
     $scope.removeMember = function(index) { $scope.group.members.splice(index, 1); };
     $scope.saveGroup = function() {
